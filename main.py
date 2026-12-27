@@ -1,3 +1,4 @@
+import gc
 import math
 import os
 import sys
@@ -333,7 +334,8 @@ def solve(U, masks_in):
         def dfs(unc, rem, wsum, gains, gmax_b,
                 masks=masks, elem_subs=elem_subs, sub_elems=sub_elems,
                 not_co=not_co_comp, w=w, memo=memo, elem_get=elem_get,
-                pack_order=pack_order, nodes=nodes, budget=budget):
+                pack_order=pack_order, nodes=nodes, budget=budget,
+                pow_=POW):
             nodes[0] += 1
             if nodes[0] > budget:
                 raise _Abort()
@@ -355,6 +357,7 @@ def solve(U, masks_in):
             # Capacity bound: the rem largest gains must reach nn.
             # Gains are a bytearray, so top-rem comes from byte counts.
             sg = []
+            sg_sum = 0
             need = rem
             v = gmax_b if gmax_b < nn else nn
             while need and v >= 0:
@@ -362,12 +365,14 @@ def solve(U, masks_in):
                 if c:
                     if c >= need:
                         sg.extend([v] * need)
+                        sg_sum += v * need
                         need = 0
                         break
                     sg.extend([v] * c)
+                    sg_sum += v * c
                     need -= c
                 v -= 1
-            if sum(sg) < nn:
+            if sg_sum < nn:
                 if mf is None or mf < rem:
                     memo[unc] = rem
                 return False
@@ -408,7 +413,7 @@ def solve(U, masks_in):
                 p2 = 0
                 ges2 = []
                 for ee in pack_order:
-                    if (rest2 >> ee) & 1:
+                    if rest2 & pow_[ee]:
                         p2 += 1
                         if p2 > rem:
                             if mf is None or mf < rem:
@@ -465,7 +470,7 @@ def solve(U, masks_in):
                 if dominated:
                     continue
                 kept_masks.append(g)
-                ge = [ee for ee in sub_elems[idx] if (unc >> ee) & 1]
+                ge = [ee for ee in sub_elems[idx] if unc & pow_[ee]]
                 gw = sum(map(w.__getitem__, ge))
                 ordered.append((-gw, idx, g, ge))
             ordered.sort()
@@ -536,6 +541,10 @@ def run(data):
 
 
 def main():
+    # Short-lived batch process: the search allocates many transient
+    # lists/bytearrays but creates no reference cycles worth collecting,
+    # so generational GC passes are pure overhead here.
+    gc.disable()
     try:
         names = [f for f in os.listdir("/input") if f.endswith(".in")]
     except OSError:
